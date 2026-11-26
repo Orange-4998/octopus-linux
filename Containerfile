@@ -213,34 +213,18 @@ RUN systemctl enable libvirtd.service
 RUN mkdir /data
 
 # let's hope the user changes their password from the default
-RUN useradd -m -d /var/home/ansible-bot -s /bin/bash -u 1001 ansible-bot
-RUN useradd -m -d /var/home/human -s /usr/bin/fish -G wheel,ansible-bot -u 1000 human && \
+RUN useradd -m -d /var/home/human -s /usr/bin/fish -G wheel,libvirt -u 1000 human && \
     echo "human:octopus" | chpasswd
 
 # Establish mounting layout directories before assigning immutable policies
 RUN mkdir -p /var/data && \
     chown human:human /var/data && \
     chmod 755 /var/home && \
-    chmod 700 /var/data &&
-    setfacl -R -m u:ansible-bot:rwx /var/home && \
-    setfacl -R -d -m u:ansible-bot:rwx /var/home
+    chmod 700 /var/data
 
-# Allocate rootless container UID/GID mapping ranges strictly for ansible-bot
-RUN echo "ansible-bot:100000:65536" >> /etc/subuid && \
-    echo "ansible-bot:100000:65536" >> /etc/subgid
-
-# Add polkit rules to let human machinectl into ansible-bot`
-RUN mkdir -p /etc/polkit-1/rules.d && \
-    cat << 'EOF' > /etc/polkit-1/rules.d/50-ansible-bot-shell.rules
-polkit.addRule(function(action, subject) {
-    if ((action.id == "org.freedesktop.machine1.host-shell" ||
-         action.id == "org.freedesktop.machine1.host-login") &&
-        action.lookup("user") == "ansible-bot" &&
-        subject.user == "human") {
-        return polkit.Result.YES;
-    }
-});
-EOF
+# Allocate rootless container UID/GID mapping ranges
+RUN echo "human:100000:65536" >> /etc/subuid && \
+    echo "human:100000:65536" >> /etc/subgid
 
 # ==========================================
 # 5. SYSTEM FISH SHELL ENTRY HOOK
