@@ -110,7 +110,7 @@ RUN dnf install -y \
 # ========================================
 
 # Pull kernel 7.3.7-200.fc44 from updates-testing for ELAN2514 IRQ fix
-RUN dnf -y upgrade --enablerepo=updates-testing \
+RUN dnf -y install --enablerepo=updates-testing \
     kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
     kernel-devel kernel-devel-matched kernel-headers && \
     dnf clean all
