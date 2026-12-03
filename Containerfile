@@ -109,6 +109,12 @@ RUN dnf install -y \
 # 2.1. INSTALLING OPEN SOURCE DRIVERS
 # ========================================
 
+# Pull kernel 7.3.7-200.fc44 from updates-testing for ELAN2514 IRQ fix
+RUN dnf -y upgrade --enablerepo=updates-testing \
+    kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
+    kernel-devel kernel-devel-matched kernel-headers && \
+    dnf clean all
+
 # --- PURE OPEN SOURCE NVIDIA STACK (MESA + NVK + OPEN KERNEL) ---
 # Target: bootc bare metal (Turing architectures and newer)
 
