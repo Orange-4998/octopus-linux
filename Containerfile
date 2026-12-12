@@ -110,10 +110,10 @@ RUN dnf install -y \
 # ========================================
 
 # Pull kernel 7.3.7-200.fc44 from updates-testing for ELAN2514 IRQ fix
-RUN dnf -y install --enablerepo=updates-testing \
-    kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
-    kernel-devel kernel-devel-matched kernel-headers && \
-    dnf clean all
+# RUN dnf -y install --enablerepo=updates-testing \
+#    kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
+#    kernel-devel kernel-devel-matched kernel-headers && \
+#    dnf clean all
 
 # --- PURE OPEN SOURCE NVIDIA STACK (MESA + NVK + OPEN KERNEL) ---
 # Target: bootc bare metal (Turing architectures and newer)
