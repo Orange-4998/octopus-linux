@@ -167,10 +167,9 @@ RUN echo -e "blacklist nouveau\noptions nouveau modeset=0" > /etc/modprobe.d/bla
 # ==========================================
 # 2.3. COMPILING & SIGNING NVIDIA MODULE
 # ==========================================
-# Mount the private key ONLY during compilation, verify the signature, then rebuild bootc's initramfs
-RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.priv \
+RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.priv,mode=0444 \
     KVER=$(ls -1 /usr/lib/modules | tail -n 1) && \
-    akmods --force --kernels "$KVER" && \
+    (akmods --force --kernels "$KVER" || { tail -n 60 /var/cache/akmods/nvidia*/*.failed.log; exit 1; }) && \
     modinfo -F sig_key "/usr/lib/modules/$KVER/extra/nvidia/nvidia.ko.xz" | grep -q . && \
     depmod -a "$KVER" && \
     dracut --no-hostonly --kver "$KVER" --reproducible --zstd -v --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
