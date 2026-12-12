@@ -27,9 +27,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Container Image
+        env:
+          DOCKER_BUILDKIT: 1
+          MOK_PRIVATE_KEY: ${{ secrets.MOK_PRIVATE_KEY }}
         run: |
           LOWER_IMAGE_NAME=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           TAG="${{ env.REGISTRY }}/${LOWER_IMAGE_NAME}:latest"
-          
-          docker build -t $TAG -f ./Containerfile .
-          docker push $TAG
+
+          docker build \
+            --secret id=mok_key,env=MOK_PRIVATE_KEY \
+            -t "$TAG" \
+            -f ./Containerfile .
+          docker push "$TAG"

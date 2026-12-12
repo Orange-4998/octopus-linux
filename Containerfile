@@ -110,10 +110,10 @@ RUN dnf install -y \
 # ========================================
 
 # Pull kernel 7.3.7-200.fc44 from updates-testing for ELAN2514 IRQ fix
-# RUN dnf -y install --enablerepo=updates-testing \
-#    kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
-#    kernel-devel kernel-devel-matched kernel-headers && \
-#    dnf clean all
+ RUN dnf -y install --enablerepo=updates-testing \
+    kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
+    kernel-devel kernel-devel-matched kernel-headers && \
+    dnf clean all
 
 # --- PURE OPEN SOURCE NVIDIA STACK (MESA + NVK + OPEN KERNEL) ---
 # Target: bootc bare metal (Turing architectures and newer)
@@ -150,37 +150,30 @@ RUN dnf install -y \
 RUN systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service || true
 
 # ========================================
-# 2.2. PREPARING MOK KEYS
+# 2.2. PREPARING MOK KEYS & MODPROBE CONFIGS
 # ========================================
-
-# 1. Create the target key directory infrastructure
 RUN mkdir -p /etc/pki/akmods/private /etc/pki/akmods/certs /usr/share/octopus
 
-# 2. Generate a valid, cryptographic Machine Owner Key pair inside the image layer
-RUN openssl req -new -x509 -newkey rsa:2048 \
-    -keyout /etc/pki/akmods/private/private.key \
-    -out /etc/pki/akmods/certs/public.der \
-    -nodes -days 3650 \
-    -subj "/CN=Signed by the Maintainers of Octopus Linux/"
+# Install the public key where akmods expects it, plus a copy for mokutil
+COPY public_key.der /etc/pki/akmods/certs/public_key.der
+RUN cp /etc/pki/akmods/certs/public_key.der /usr/share/octopus/octopus-mok.der
 
-# 3. Cache a mirror clone of the public certificate for outside bare-metal enrollment
-RUN cp /etc/pki/akmods/certs/public.der /usr/share/octopus/octopus-mok.der
-
-# 4. Configure akmods to sign modules during compilation
-RUN echo 'WGKEY="/etc/pki/akmods/private/private.key"' >> /etc/sysconfig/akmods && \
-    echo 'WGCERT="/etc/pki/akmods/certs/public.der"' >> /etc/sysconfig/akmods
-
-# RUN sed -i 's|#WGKEY=.*|WGKEY=/etc/pki/akmods/private/private.key|' /etc/sysconfig/akmods && \
-#    sed -i 's|#WGCERT=.*|WGCERT=/etc/pki/akmods/certs/public.der|' /etc/sysconfig/akmods
+# Create modprobe blacklists BEFORE rebuilding initramfs
+RUN echo -e "blacklist nouveau\noptions nouveau modeset=0" > /etc/modprobe.d/blacklist-nouveau.conf && \
+    echo "options nvidia-drm modeset=1" > /etc/modprobe.d/nvidia.conf && \
+    echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1" > /etc/modprobe.d/nvidia-power.conf && \
+    echo "options nvidia_drm fbdev=1" >> /etc/modprobe.d/nvidia-power.conf
 
 # ==========================================
-# 2.3. COMPILING KERNEL WITH NVIDIA MODULE
+# 2.3. COMPILING & SIGNING NVIDIA MODULE
 # ==========================================
-
-# Force compile the open-source kernel modules during the image build stage
-RUN akmods --force --kernels $(rpm -q kernel --queryformat "%{VERSION}-%{RELEASE}.%{ARCH}\n" | tail -n 1)
-RUN dracut --regenerate-all --force
-
+# Mount the private key ONLY during compilation, verify the signature, then rebuild bootc's initramfs
+RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.priv \
+    KVER=$(ls -1 /usr/lib/modules | tail -n 1) && \
+    akmods --force --kernels "$KVER" && \
+    modinfo -F sig_key "/usr/lib/modules/$KVER/extra/nvidia/nvidia.ko.xz" | grep -q . && \
+    depmod -a "$KVER" && \
+    dracut --no-hostonly --kver "$KVER" --reproducible --zstd -v --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
 
 # ==========================================
 # 2.4. ENSURING NVIDIA WORKS WITH HYPRLAND
@@ -192,10 +185,6 @@ RUN setsebool -P selinuxuser_execmem 1 || true
 RUN mkdir -p /usr/lib/bootc/kargs.d && \
     echo 'kargs = ["nvidia-drm.modeset=1", "nvidia-drm.fbdev=1", "rd.driver.blacklist=nouveau", "modprobe.blacklist=nouveau"]' > /usr/lib/bootc/kargs.d/nvidia.toml
 
-# Driver Framework Configuration Files
-RUN echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1" > /etc/modprobe.d/nvidia-power.conf && \
-    echo "options nvidia_drm fbdev=1" >> /etc/modprobe.d/nvidia-power.conf
-
 # Environment Variables for System-Wide Wayland Optimization
 RUN echo "GBM_BACKEND=nvidia-drm" >> /etc/environment && \
     echo "__GLX_VENDOR_LIBRARY_NAME=nvidia" >> /etc/environment && \
@@ -203,14 +192,6 @@ RUN echo "GBM_BACKEND=nvidia-drm" >> /etc/environment && \
     echo "NVD_BACKEND=direct" >> /etc/environment && \
     echo "LIBVA_DRIVER_NAME=nvidia" >> /etc/environment && \
     echo "ELECTRON_OZONE_PLATFORM_HINT=auto" >> /etc/environment
-    # echo "WLR_DRM_NO_MODIFIERS=1" >> /etc/environment
-
-# Blacklist Nouveau
-RUN echo -e "blacklist nouveau\noptions nouveau modeset=0" > /etc/modprobe.d/blacklist-nouveau.conf && \
-    echo "options nvidia-drm modeset=1" > /etc/modprobe.d/nvidia.conf
-
-## systemctl stuff
-RUN systemctl enable libvirtd.service
 
 # ==========================================
 # 3. USER SETUP
