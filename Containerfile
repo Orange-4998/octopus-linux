@@ -165,35 +165,38 @@ RUN echo -e "blacklist nouveau\noptions nouveau modeset=0" > /etc/modprobe.d/bla
     echo "options nvidia_drm fbdev=1" >> /etc/modprobe.d/nvidia-power.conf
 
 # ==========================================
-# 2.3. COMPILING & SIGNING NVIDIA MODULE
+# 2.3. COMPILING & SIGNING NVIDIA + ELAN2514 MODULES
 # ==========================================
 RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.priv,mode=0444 \
     KVER=$(ls -1 /usr/lib/modules | tail -n 1) && \
     (akmods --force --kernels "$KVER" || { tail -n 60 /var/cache/akmods/nvidia*/*.failed.log; exit 1; }) && \
     modinfo -F sig_key "/usr/lib/modules/$KVER/extra/nvidia/nvidia.ko.xz" | grep -q . && \
-    depmod -a "$KVER" && \
-    dracut --no-hostonly --kver "$KVER" --reproducible --zstd -v --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
-
-# ==========================================
-# 2.3b. PATCHED I2C-HID FOR ELAN2514 (04F3:43EF)
-# ==========================================
-RUN KVER=$(rpm -q kernel --queryformat "%{VERSION}-%{RELEASE}.%{ARCH}\n" | tail -n 1) && \
     git clone --depth 1 https://github.com/BitSlice32/hp-elan2514-pen-fix-cachy-k7.2.git /tmp/elan-fix && \
-    sed -i -E 's/(0x4428)/\1, 0x43ef/g; s/(4428)/\1, 0x43ef/g' /tmp/elan-fix/*.c /tmp/elan-fix/*.h 2>/dev/null || true && \
-    grep -rn "43ef" /tmp/elan-fix/ && \
-    make -C /lib/modules/${KVER}/build M=/tmp/elan-fix modules && \
+    python3 -c '
+p = "/tmp/elan-fix/i2c-hid-core.c"
+s = open(p).read()
+assert "0x4428" in s, "0x4428 quirk not found"
+s = s.replace("0x4428", "0x43ef") + "\n" if False else "\n".join(
+    line + "\n" + line.replace("0x4428", "0x43ef") if ("USB_VENDOR_ID_ELAN" in line and "0x4428" in line) else line
+    for line in s.splitlines()
+)
+open(p, "w").write(s + "\n")
+' && \
+    grep -rn "0x43ef" /tmp/elan-fix/i2c-hid-core.c && \
+    make -C "/lib/modules/${KVER}/build" M=/tmp/elan-fix modules && \
     /usr/src/kernels/${KVER}/scripts/sign-file sha256 \
-        /etc/pki/akmods/private/private.key \
-        /etc/pki/akmods/certs/public.der \
+        /etc/pki/akmods/private/private_key.priv \
+        /etc/pki/akmods/certs/public_key.der \
         /tmp/elan-fix/i2c-hid.ko && \
     /usr/src/kernels/${KVER}/scripts/sign-file sha256 \
-        /etc/pki/akmods/private/private.key \
-        /etc/pki/akmods/certs/public.der \
+        /etc/pki/akmods/private/private_key.priv \
+        /etc/pki/akmods/certs/public_key.der \
         /tmp/elan-fix/i2c-hid-acpi.ko && \
-    mkdir -p /usr/lib/modules/${KVER}/updates && \
-    cp /tmp/elan-fix/i2c-hid.ko /tmp/elan-fix/i2c-hid-acpi.ko /usr/lib/modules/${KVER}/updates/ && \
-    depmod -a ${KVER} && \
-    rm -rf /tmp/elan-fix
+    mkdir -p "/usr/lib/modules/${KVER}/updates" && \
+    cp /tmp/elan-fix/i2c-hid.ko /tmp/elan-fix/i2c-hid-acpi.ko "/usr/lib/modules/${KVER}/updates/" && \
+    rm -rf /tmp/elan-fix && \
+    depmod -a "$KVER" && \
+    dracut --no-hostonly --kver "$KVER" --reproducible --zstd -v --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
 
 # ==========================================
 # 2.4. ENSURING NVIDIA WORKS WITH HYPRLAND
