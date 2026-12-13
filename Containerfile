@@ -175,6 +175,27 @@ RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.pr
     dracut --no-hostonly --kver "$KVER" --reproducible --zstd -v --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
 
 # ==========================================
+# 2.3b. PATCHED I2C-HID FOR ELAN2514 (04F3:43EF)
+# ==========================================
+RUN KVER=$(rpm -q kernel --queryformat "%{VERSION}-%{RELEASE}.%{ARCH}\n" | tail -n 1) && \
+    git clone --depth 1 https://github.com/BitSlice32/hp-elan2514-pen-fix-cachy-k7.2.git /tmp/elan-fix && \
+    sed -i -E 's/(0x4428)/\1, 0x43ef/g; s/(4428)/\1, 0x43ef/g' /tmp/elan-fix/*.c /tmp/elan-fix/*.h 2>/dev/null || true && \
+    grep -rn "43ef" /tmp/elan-fix/ && \
+    make -C /lib/modules/${KVER}/build M=/tmp/elan-fix modules && \
+    /usr/src/kernels/${KVER}/scripts/sign-file sha256 \
+        /etc/pki/akmods/private/private.key \
+        /etc/pki/akmods/certs/public.der \
+        /tmp/elan-fix/i2c-hid.ko && \
+    /usr/src/kernels/${KVER}/scripts/sign-file sha256 \
+        /etc/pki/akmods/private/private.key \
+        /etc/pki/akmods/certs/public.der \
+        /tmp/elan-fix/i2c-hid-acpi.ko && \
+    mkdir -p /usr/lib/modules/${KVER}/updates && \
+    cp /tmp/elan-fix/i2c-hid.ko /tmp/elan-fix/i2c-hid-acpi.ko /usr/lib/modules/${KVER}/updates/ && \
+    depmod -a ${KVER} && \
+    rm -rf /tmp/elan-fix
+
+# ==========================================
 # 2.4. ENSURING NVIDIA WORKS WITH HYPRLAND
 # ==========================================
 # Allow GUI apps and Wayland shader compilation without SELinux execmem blocks
