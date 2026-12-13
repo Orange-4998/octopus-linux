@@ -172,16 +172,8 @@ RUN --mount=type=secret,id=mok_key,target=/etc/pki/akmods/private/private_key.pr
     (akmods --force --kernels "$KVER" || { tail -n 60 /var/cache/akmods/nvidia*/*.failed.log; exit 1; }) && \
     modinfo -F sig_key "/usr/lib/modules/$KVER/extra/nvidia/nvidia.ko.xz" | grep -q . && \
     git clone --depth 1 https://github.com/BitSlice32/hp-elan2514-pen-fix-cachy-k7.2.git /tmp/elan-fix && \
-    python3 -c '
-p = "/tmp/elan-fix/i2c-hid-core.c"
-s = open(p).read()
-assert "0x4428" in s, "0x4428 quirk not found"
-s = s.replace("0x4428", "0x43ef") + "\n" if False else "\n".join(
-    line + "\n" + line.replace("0x4428", "0x43ef") if ("USB_VENDOR_ID_ELAN" in line and "0x4428" in line) else line
-    for line in s.splitlines()
-)
-open(p, "w").write(s + "\n")
-' && \
+    awk '/USB_VENDOR_ID_ELAN/ && /0x4428/ { print; gsub(/0x4428/, "0x43ef"); print; next } { print }' /tmp/elan-fix/i2c-hid-core.c > /tmp/elan-fix/i2c-hid-core.c.new && \
+    mv /tmp/elan-fix/i2c-hid-core.c.new /tmp/elan-fix/i2c-hid-core.c && \
     grep -rn "0x43ef" /tmp/elan-fix/i2c-hid-core.c && \
     make -C "/lib/modules/${KVER}/build" M=/tmp/elan-fix modules && \
     /usr/src/kernels/${KVER}/scripts/sign-file sha256 \
