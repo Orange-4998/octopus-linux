@@ -72,6 +72,7 @@ RUN dnf -y install \
     distrobox \
 
     bluez \
+    blueman \
     
     # Compositor & UI Shell
     hyprland \
