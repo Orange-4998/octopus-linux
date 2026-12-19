@@ -70,6 +70,8 @@ RUN dnf -y install \
     virt-install \
     virt-manager \
     distrobox \
+
+    bluez \
     
     # Compositor & UI Shell
     hyprland \
