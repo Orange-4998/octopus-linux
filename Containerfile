@@ -1,4 +1,60 @@
 # ==========================================
+# 0A. BUILD STAGE: HYPRFM (Qt6 / QML / C++)
+# ==========================================
+FROM quay.io/fedora/fedora-bootc:44 AS hyprfm-builder
+
+RUN dnf -y install \
+    git \
+    cmake \
+    ninja-build \
+    gcc-c++ \
+    pkgconfig \
+    glib2-devel \
+    qt6-qtbase-devel \
+    qt6-qtdeclarative-devel \
+    qt6-qtsvg-devel \
+    qt6-qtmultimedia-devel \
+    qt6-qtwayland-devel \
+    && dnf clean all
+
+RUN git clone --depth 1 --recursive https://github.com/soyeb-jim285/hyprfm.git /src/hyprfm && \
+    cd /src/hyprfm && \
+    cmake -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_TESTING=OFF && \
+    cmake --build build -j"$(nproc)" && \
+    DESTDIR=/out cmake --install build
+
+# ==========================================
+# 0B. BUILD STAGE: OVERSKRIDE (Rust / GTK4)
+# ==========================================
+FROM quay.io/fedora/fedora-bootc:44 AS overskride-builder
+
+RUN dnf -y install \
+    git \
+    meson \
+    ninja-build \
+    rust \
+    cargo \
+    gcc \
+    pkgconfig \
+    glib2-devel \
+    gtk4-devel \
+    libadwaita-devel \
+    pulseaudio-libs-devel \
+    dbus-devel \
+    blueprint-compiler \
+    desktop-file-utils \
+    && dnf clean all
+
+RUN git clone --depth 1 https://github.com/kaii-lb/overskride.git /src/overskride && \
+    cd /src/overskride && \
+    meson setup build --prefix=/usr --buildtype=release && \
+    meson compile -C build && \
+    DESTDIR=/out meson install -C build
+
+# ==========================================
 # 1. BASE IMAGE
 # ==========================================
 FROM quay.io/fedora/fedora-bootc:44
@@ -73,6 +129,7 @@ RUN dnf -y install \
 
     bluez \
     blueman \
+    wiremix \
     
     # Compositor & UI Shell
     hyprland \
@@ -113,7 +170,7 @@ RUN dnf install -y \
 # ========================================
 
 # Pull kernel 7.3.7-200.fc44 from updates-testing for ELAN2514 IRQ fix
- RUN dnf -y install --enablerepo=updates-testing \
+RUN dnf -y install --enablerepo=updates-testing \
     kernel kernel-core kernel-modules kernel-modules-core kernel-modules-extra \
     kernel-devel kernel-devel-matched kernel-headers && \
     dnf clean all
@@ -211,6 +268,35 @@ RUN echo "GBM_BACKEND=nvidia-drm" >> /etc/environment && \
     echo "ELECTRON_OZONE_PLATFORM_HINT=auto" >> /etc/environment
 
 # ==========================================
+# 2.5. SOURCE-COMPILED APPS (HYPRFM & OVERSKRIDE)
+# ==========================================
+# Install only runtime libraries (no compilers or -devel headers in the final OS)
+RUN dnf -y install \
+    # HyprFM runtime
+    qt6-qtbase \
+    qt6-qtdeclarative \
+    qt6-qtsvg \
+    qt6-qtmultimedia \
+    qt6-qtwayland \
+    udisks2 \
+    gvfs \
+    # Overskride runtime
+    gtk4 \
+    libadwaita \
+    pulseaudio-libs \
+    bluez-obexd \
+    && dnf clean all
+
+# Copy compiled binaries, themes, desktop files, icons, and schemas
+COPY --from=hyprfm-builder /out/usr /usr
+COPY --from=overskride-builder /out/usr /usr
+
+# Compile GSettings schemas for Overskride and enable Bluetooth daemon
+RUN glib-compile-schemas /usr/share/glib-2.0/schemas && \
+    update-desktop-database /usr/share/applications || true && \
+    systemctl enable bluetooth.service
+
+# ==========================================
 # 3. USER SETUP
 # ==========================================
 # make data partition
@@ -243,6 +329,7 @@ RUN chmod 644 /usr/share/fish/vendor_conf.d/octopus-init.fish
 # Baked directly into a single, cohesive line inside the bootc kargs registry.
 RUN mkdir -p /usr/lib/bootc/kargs.d && \
     echo 'kargs = ["init_on_alloc=1", "init_on_free=1", "page_alloc.shuffle=1", "slab_nomerge", "vsyscall=none", "randomize_kstack_offset=on", "intel_iommu=on", "amd_iommu=on", "iommu=strict", "efi=disable_early_pci_dma", "lockdown=integrity"]' > /usr/lib/bootc/kargs.d/00-octopus-hardening.toml
+
 # ==========================================
 # 7. AUTOMATED SYSTEMD-BOOT & UKI PROFILES
 # ==========================================
