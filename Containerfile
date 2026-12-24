@@ -105,6 +105,10 @@ RUN dnf -y install \
     realtek-firmware \
     atheros-firmware \
     brcmfmac-firmware \
+    # Audio/Mic drivers
+    alsa-sof-firmware \
+    alsa-ucm \
+    linux-firmware \
 
     # System necessities
     git \
