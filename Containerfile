@@ -143,6 +143,7 @@ RUN dnf -y install \
     kitty \
     foot \
     waybar \
+    quickshell \
     fish \
     ansible-core \
     clevis \
