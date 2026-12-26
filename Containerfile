@@ -74,7 +74,7 @@ RUN dnf -y install \
 
 RUN git clone --depth 1 https://github.com/C10udburst/handwriting-input.git /src/handwriting-input && \
     cd /src/handwriting-input && \
-    cargo build --release && \
+    CARGO_HOME=/tmp/cargo cargo build --release && \
     install -Dm755 target/release/handwriting-input /out/usr/bin/handwriting-input
 
 # ==========================================
