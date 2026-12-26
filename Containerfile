@@ -55,6 +55,29 @@ RUN git clone --depth 1 https://github.com/kaii-lb/overskride.git /src/overskrid
     DESTDIR=/out meson install -C build
 
 # ==========================================
+# 0C. BUILD STAGE: HANDWRITING-INPUT (Rust / egui / wgpu)
+# ==========================================
+FROM quay.io/fedora/fedora-bootc:44 AS handwriting-input-builder
+
+RUN dnf -y install \
+    git \
+    rust \
+    cargo \
+    gcc \
+    pkgconfig \
+    wayland-devel \
+    libxkbcommon-devel \
+    fontconfig-devel \
+    vulkan-loader-devel \
+    openssl-devel \
+    && dnf clean all
+
+RUN git clone --depth 1 https://github.com/C10udburst/handwriting-input.git /src/handwriting-input && \
+    cd /src/handwriting-input && \
+    cargo build --release && \
+    install -Dm755 target/release/handwriting-input /out/usr/bin/handwriting-input
+
+# ==========================================
 # 1. BASE IMAGE
 # ==========================================
 FROM quay.io/fedora/fedora-bootc:44
@@ -295,6 +318,7 @@ RUN dnf -y install \
 # Copy compiled binaries, themes, desktop files, icons, and schemas
 COPY --from=hyprfm-builder /out/usr /usr
 COPY --from=overskride-builder /out/usr /usr
+COPY --from=handwriting-input-builder /out/usr /usr
 
 # Compile GSettings schemas for Overskride and enable Bluetooth daemon
 RUN glib-compile-schemas /usr/share/glib-2.0/schemas && \
